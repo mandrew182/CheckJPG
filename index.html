@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Перевірка файлу для друку</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Segoe UI', Arial, sans-serif;
+  background: #f0f2f5;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.card {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 4px 32px rgba(0,0,0,0.10);
+  padding: 40px 44px 36px;
+  max-width: 520px;
+  width: 100%;
+}
+h1 { font-size: 1.4rem; color: #1a1a2e; margin-bottom: 6px; font-weight: 700; }
+.subtitle { color: #6b7280; font-size: 0.92rem; margin-bottom: 28px; }
+.upload-area {
+  border: 2px dashed #c7d2fe;
+  border-radius: 12px;
+  padding: 32px 20px;
+  text-align: center;
+  background: #f8f9ff;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+  position: relative;
+  margin-bottom: 24px;
+}
+.upload-area:hover, .upload-area.drag-over { border-color: #6366f1; background: #eef2ff; }
+.upload-area input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.upload-icon { font-size: 2.5rem; margin-bottom: 10px; display: block; }
+.upload-label { font-size: 1rem; color: #4f46e5; font-weight: 600; }
+.upload-hint { font-size: 0.82rem; color: #9ca3af; margin-top: 4px; }
+.requirements { background: #f8fafc; border-radius: 10px; padding: 14px 18px; margin-bottom: 20px; font-size: 0.86rem; color: #374151; }
+.requirements h3 { font-size: 0.88rem; color: #6b7280; font-weight: 600; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.04em; }
+.req-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.req-item span.dot { width: 6px; height: 6px; border-radius: 50%; background: #d1d5db; flex-shrink: 0; }
+#results { display: none; }
+.result-ok { background: #d1fae5; border: 1.5px solid #34d399; border-radius: 12px; padding: 18px 22px; text-align: center; font-size: 1.3rem; font-weight: 700; color: #065f46; display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px; }
+.result-list { list-style: none; padding: 0; margin: 0; }
+.result-list li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: 9px; margin-bottom: 7px; font-size: 0.93rem; font-weight: 500; }
+.result-list li.ok { background: #f0fdf4; color: #166534; }
+.result-list li.fail { background: #fff1f2; color: #9f1239; border: 1.5px solid #fda4af; }
+.result-list li.warn { background: #fffbeb; color: #92400e; border: 1.5px solid #fcd34d; }
+.status-icon { font-size: 1.1rem; flex-shrink: 0; margin-top: 1px; }
+.param-name { font-weight: 700; margin-right: 2px; }
+.param-detail { color: inherit; opacity: 0.8; font-size: 0.86em; display: block; margin-top: 1px; }
+.file-name { font-size: 0.85rem; color: #6366f1; text-align: center; margin-bottom: 14px; font-weight: 500; word-break: break-all; }
+.note { font-size: 0.78rem; color: #9ca3af; text-align: center; margin-top: 14px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>📋 Перевірка файлу для друку</h1>
+  <p class="subtitle">Завантажте JPG-файл для перевірки відповідності вимогам друку</p>
+
+  <div class="upload-area" id="dropZone">
+    <span class="upload-icon">🖼️</span>
+    <div class="upload-label">Оберіть або перетягніть файл</div>
+    <div class="upload-hint">Підтримується JPG / JPEG</div>
+    <input type="file" id="fileInput" accept=".jpg,.jpeg,image/jpeg">
+  </div>
+
+  <div class="requirements">
+    <h3>Вимоги до файлу</h3>
+    <div class="req-item"><span class="dot"></span>Формат: JPG</div>
+    <div class="req-item"><span class="dot"></span>Розмір: 2480 × 3508 px</div>
+    <div class="req-item"><span class="dot"></span>Колірна модель: CMYK</div>
+    <div class="req-item"><span class="dot"></span>Профіль: Coated FOGRA39</div>
+  </div>
+
+  <div id="results"></div>
+  <p class="note">⚠️ Перевірка CMYK та ICC-профілю виконується на основі метаданих файлу.</p>
+</div>
+
+<script>
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0]; if (f) processFile(f);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) processFile(fileInput.files[0]); });
+
+function processFile(file) {
+  const results = document.getElementById('results');
+  results.style.display = 'block';
+  results.innerHTML = '<div style="text-align:center;color:#6366f1;padding:20px">⏳ Аналіз файлу...</div>';
+  const reader = new FileReader();
+  reader.onload = e => { const bytes = new Uint8Array(e.target.result); analyzeJPEG(file, bytes); };
+  reader.readAsArrayBuffer(file);
+}
+
+function analyzeJPEG(file, bytes) {
+  const checks = [];
+
+  // 1. Format
+  const isJPEG = bytes[0] === 0xFF && bytes[1] === 0xD8;
+  const extOk = /\.(jpg|jpeg)$/i.test(file.name);
+  checks.push({
+    name: 'Формат',
+    ok: isJPEG && (extOk || file.type === 'image/jpeg'),
+    value: isJPEG ? 'JPEG (' + file.name.split('.').pop().toUpperCase() + ')' : file.name.split('.').pop().toUpperCase(),
+    expected: 'JPG / JPEG'
+  });
+
+  if (!isJPEG) { renderResults(file, checks, null, null, null, null, false); return; }
+
+  let colorModel = null, iccName = null, iccHasFOGRA = false, w = null, h = null;
+  let offset = 2;
+
+  while (offset < bytes.length - 1) {
+    if (bytes[offset] !== 0xFF) break;
+    const marker = bytes[offset + 1];
+    if (marker === 0xD9 || marker === 0xDA) break;
+    const segLen = (bytes[offset + 2] << 8) | bytes[offset + 3];
+
+    // APP2 — ICC Profile
+    if (marker === 0xE2 && segLen > 16) {
+      const hdr = Array.from(bytes.slice(offset+4, offset+16)).map(b => String.fromCharCode(b)).join('');
+      if (hdr.startsWith('ICC_PROFILE')) {
+        const icc = bytes.slice(offset + 16, offset + 2 + segLen);
+        const p = parseICC(icc);
+        colorModel = p.colorSpace;
+        iccName = p.description;
+        iccHasFOGRA = p.isCoatedFOGRA39;
+      }
+    }
+
+    // SOF — dimensions & channels
+    if ((marker === 0xC0 || marker === 0xC1 || marker === 0xC2) && segLen >= 9) {
+      h = (bytes[offset+5] << 8) | bytes[offset+6];
+      w = (bytes[offset+7] << 8) | bytes[offset+8];
+      const ch = bytes[offset + 9];
+      if (!colorModel) {
+        colorModel = ch === 1 ? 'Grayscale' : ch === 3 ? 'RGB/YCbCr' : ch === 4 ? 'CMYK' : 'Unknown (' + ch + ' ch)';
+      }
+    }
+    offset += 2 + segLen;
+  }
+
+  if (w === null || h === null) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); renderResults(file, checks, img.naturalWidth, img.naturalHeight, colorModel, iccName, iccHasFOGRA); };
+    img.onerror = () => { URL.revokeObjectURL(url); renderResults(file, checks, null, null, colorModel, iccName, iccHasFOGRA); };
+    img.src = url;
+  } else {
+    renderResults(file, checks, w, h, colorModel, iccName, iccHasFOGRA);
+  }
+}
+
+function parseICC(data) {
+  if (!data || data.length < 128) return { colorSpace: null, description: null, isCoatedFOGRA39: false };
+  const s4 = o => String.fromCharCode(data[o], data[o+1], data[o+2], data[o+3]);
+  const r32 = o => (data[o]<<24|data[o+1]<<16|data[o+2]<<8|data[o+3]) >>> 0;
+  const csMap = { 'CMYK': 'CMYK', 'RGB ': 'RGB', 'GRAY': 'Grayscale', 'LAB ': 'L*a*b*', 'XYZ ': 'XYZ' };
+  const colorSpace = csMap[s4(16)] || s4(16).trim();
+  const tc = r32(128); let desc = null;
+  for (let i = 0; i < tc && i < 100; i++) {
+    const b = 132 + i * 12; if (b + 12 > data.length) break;
+    const tag = s4(b), to = r32(b+4), tl = r32(b+8);
+    if (tag === 'desc' && to + tl <= data.length) {
+      const type = s4(to);
+      if (type === 'mluc' && tl > 28) {
+        const rl = r32(to+16), ro = r32(to+20); let s = '';
+        for (let c = 0; c < rl && to+ro+c+1 < data.length; c += 2) {
+          const ch = (data[to+ro+c]<<8)|data[to+ro+c+1]; if (ch) s += String.fromCharCode(ch);
+        }
+        desc = s;
+      } else if (type === 'desc' && tl > 12) {
+        const sl = r32(to+8); let s = '';
+        for (let c = 0; c < sl && to+12+c < data.length; c++) {
+          const ch = data[to+12+c]; if (ch === 0) break; s += String.fromCharCode(ch);
+        }
+        desc = s;
+      }
+    }
+  }
+  const isFOGRA = /coated.?fogra.?39/i.test(desc||'') || /fogra.?39.?coated/i.test(desc||'');
+  return { colorSpace, description: desc, isCoatedFOGRA39: isFOGRA };
+}
+
+function renderResults(file, checks, w, h, colorModel, iccName, iccHasFOGRA) {
+  // 2. Size
+  checks.push({
+    name: 'Розмір',
+    ok: w === 2480 && h === 3508,
+    value: (w && h) ? w + ' × ' + h + ' px' : 'невідомо',
+    expected: '2480 × 3508 px',
+    warn: !w && !h
+  });
+
+  // 3. Color model
+  checks.push({
+    name: 'Колірна модель',
+    ok: colorModel === 'CMYK',
+    value: colorModel || 'невідомо',
+    expected: 'CMYK',
+    warn: !colorModel
+  });
+
+  // 4. ICC Profile
+  checks.push({
+    name: 'Профіль',
+    ok: iccHasFOGRA,
+    value: iccName || (colorModel === 'CMYK' ? 'CMYK (профіль не визначено)' : 'не знайдено'),
+    expected: 'Coated FOGRA39',
+    warn: !iccName && colorModel === 'CMYK'
+  });
+
+  const allOk = checks.every(c => c.ok);
+  const results = document.getElementById('results');
+  let html = '<div class="file-name">📁 ' + file.name + ' (' + fmt(file.size) + ')</div>';
+  if (allOk) html += '<div class="result-ok">✅ OK — файл відповідає всім вимогам!</div>';
+  html += '<ul class="result-list">';
+  for (const c of checks) {
+    let cls = 'ok', icon = '✅', detail = c.value;
+    if (!c.ok) {
+      if (c.warn) { cls = 'warn'; icon = '⚠️'; detail = 'Не вдалося визначити (' + c.value + '). Очікується: ' + c.expected; }
+      else { cls = 'fail'; icon = '❌'; detail = 'Знайдено: ' + c.value + '. Потрібно: ' + c.expected; }
+    }
+    html += '<li class="' + cls + '"><span class="status-icon">' + icon + '</span>'
+          + '<div><span class="param-name">' + c.name + '</span>'
+          + '<span class="param-detail">' + detail + '</span></div></li>';
+  }
+  html += '</ul>';
+  results.innerHTML = html;
+}
+
+function fmt(b) { return b < 1024 ? b+' B' : b < 1048576 ? (b/1024).toFixed(1)+' KB' : (b/1048576).toFixed(2)+' MB'; }
+</script>
+</body>
+</html>
